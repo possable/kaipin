@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 import environ
 
@@ -20,6 +21,12 @@ CSRF_TRUSTED_ORIGINS = [
 
 # 系统访问地址，用于企微提醒消息等场景拼接可点击链接
 SITE_URL = env.str('SITE_URL', default='http://localhost:8000')
+
+# 周六、周日不发送任何企微通知。manage.py test 时自动关闭，
+# 否则周末跑测试会因为静默而大面积断言失败。
+NOTIFY_SILENCE_WEEKEND = env.bool(
+    'NOTIFY_SILENCE_WEEKEND', default=('test' not in sys.argv)
+)
 
 # 信任 nginx 转发过来的 https 标记（gunicorn 只监听 127.0.0.1，客户端无法直接伪造该头）
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')

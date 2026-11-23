@@ -13,6 +13,7 @@ from django.contrib.auth.models import User
 from django.utils import timezone
 
 from activity_log.utils import log_action
+from .weekend import is_silenced
 from .wechat import send_message_to_user
 
 logger = logging.getLogger(__name__)
@@ -78,7 +79,11 @@ def notify_upward(entity, event_type, actor=None):
     """entity: Task / ProductStage / Product 实例。
     event_type: 'completed' 或 'overdue'。
     actor: 触发本次状态变更的操作人（User 或 None）；若上级负责人恰好是 actor 本人则跳过通知。
+
+    周六、周日整体静默：任何人完成/超期都不发企微通知。
     """
+    if is_silenced():
+        return
     try:
         product = _entity_product(entity)
         # 暂停的项目不发任何通知：阶段/任务照常能改，但不再打扰任何人

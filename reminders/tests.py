@@ -1,4 +1,5 @@
-from django.test import TestCase
+from django.core.management import call_command
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from django.contrib.auth.models import User
 from django.urls import reverse
@@ -9,6 +10,7 @@ from templates_app.models import StageTemplate, TaskTemplate
 from products.models import Product, ProductStage, Task
 from .models import ReminderLog, UpwardNotifyLog
 from .scheduler import scan_and_remind
+from .weekend import is_silenced, is_weekend
 from .upward_notify import notify_upward
 
 
@@ -600,6 +602,14 @@ class NotifyUpwardTest(TestCase):
         self.assertEqual(called_userid, 'wx_stage_owner')
         self.assertIn('阶段负责人', called_content)
         self.assertIn('测试任务', called_content)
+
+    @patch('reminders.wechat.send_wechat_message', return_value=True)
+    @patch('reminders.upward_notify.is_silenced', return_value=True)
+    def test_weekend_silence_skips_notifications(self, mock_silenced, mock_send):
+        """周六、周日不发任何状态变更通知。"""
+        notify_upward(self.task, 'completed', actor=self.task_assignee)
+
+        mock_send.assert_not_called()
 
     @patch('reminders.wechat.send_wechat_message', return_value=True)
     def test_stage_completed_notifies_product_owner(self, mock_send):
@@ -1512,3 +1522,41 @@ class ExecutorOverdueAggregationTest(TestCase):
         )
         self.assertIn('但已超期 1 天，请尽快处理！', content)
         self.assertNotIn('事项已超期', content)
+
+
+class WeekendSilenceTest(TestCase):
+    """周六、周日不发送任何定时通知。"""
+
+    def test_is_weekend(self):
+        from datetime import datetime
+        saturday = timezone.make_aware(datetime(2026, 11, 21, 9, 30))
+        sunday = timezone.make_aware(datetime(2026, 11, 22, 9, 30))
+        monday = timezone.make_aware(datetime(2026, 11, 23, 9, 30))
+
+        self.assertTrue(is_weekend(saturday))
+        self.assertTrue(is_weekend(sunday))
+        self.assertFalse(is_weekend(monday))
+
+    @patch('reminders.management.commands.scan_reminders.scan_and_remind')
+    @patch('reminders.management.commands.scan_reminders.is_silenced', return_value=True)
+    def test_command_skips_weekend(self, mock_silenced, mock_scan):
+        call_command('scan_reminders', mode='other')
+
+        mock_scan.assert_not_called()
+
+    @patch('reminders.management.commands.scan_reminders.scan_and_remind', return_value=0)
+    @patch('reminders.management.commands.scan_reminders.is_silenced', return_value=True)
+    def test_force_runs_on_weekend(self, mock_silenced, mock_scan):
+        call_command('scan_reminders', mode='other', force=True)
+
+        mock_scan.assert_called_once_with(mode='other')
+
+    @override_settings(NOTIFY_SILENCE_WEEKEND=True)
+    @patch('reminders.weekend.is_weekend', return_value=True)
+    def test_is_silenced_respects_setting(self, mock_weekend):
+        self.assertTrue(is_silenced())
+
+    @override_settings(NOTIFY_SILENCE_WEEKEND=False)
+    @patch('reminders.weekend.is_weekend', return_value=True)
+    def test_is_silenced_off_in_tests(self, mock_weekend):
+        self.assertFalse(is_silenced())

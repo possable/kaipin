@@ -20,6 +20,7 @@ from .models import (
 )
 from templates_app.models import StageTemplate
 from activity_log.utils import log_action
+from reminders.weekend import is_silenced
 from reminders.wechat import send_message_to_user
 from django.conf import settings
 
@@ -187,7 +188,12 @@ def _build_progress_timeline(product, stage_items, today):
 
 def _notify_new_assignee(entity, old_assignee, new_assignee, changed_by, context):
     """assignee 变更时向新负责人发送企微通知。
-    不管谁改的（管理员/品负责人/阶段负责人），只要设定了新负责人且不是本人操作，就发。"""
+    不管谁改的（管理员/品负责人/阶段负责人），只要设定了新负责人且不是本人操作，就发。
+
+    周六、周日静默：负责人设置照常保存，只是不推送企微消息。
+    """
+    if is_silenced():
+        return
     if not new_assignee:
         return          # 设为空，不发
     if old_assignee == new_assignee:
@@ -235,7 +241,11 @@ def _notify_project_kickoff(product, actor):
     收件人按主身份企业发送（见 reminders.wechat.send_message_to_user），
     没绑企微的人由它返回 False，这里静默跳过。任何异常都只记日志，
     绝不影响「项目已创建成功」这条主流程。
+
+    周六、周日静默：项目照常创建，只是不发企微通知。
     """
+    if is_silenced():
+        return
     stages = list(
         product.stages.select_related('assignee').order_by('order')
     )
