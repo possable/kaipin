@@ -13,7 +13,7 @@ from PIL import Image
 from accounts.models import Department, TodoItem
 from activity_log.models import ActivityLog
 from templates_app.models import StageTemplate, TaskTemplate, ChecklistItemTemplate
-from .models import Product, ProductStage, Task
+from .models import Product, ProductStage, Task, visible_products_for
 
 
 class ProductModelTest(TestCase):
@@ -932,6 +932,59 @@ class ProjectKickoffNotificationTest(TestCase):
         sent = self._sent(mock_send)
         self.assertEqual(list(sent), ['wx_owner'])
         self.assertEqual(mock_send.call_count, 1)
+
+
+class ViewAllProductsPermissionTest(TestCase):
+    """「可查看所有项目」只扩大可见范围，不带来编辑权限。"""
+
+    def setUp(self):
+        self.owner_dept = Department.objects.create(name='产品部')
+        self.observer_dept = Department.objects.create(name='运营部')
+
+        self.owner = User.objects.create_user(username='proj-owner', password='pass')
+        self.owner.profile.department = self.owner_dept
+        self.owner.profile.save()
+
+        self.observer = User.objects.create_user(username='observer', password='pass')
+        self.observer.profile.department = self.observer_dept
+        self.observer.profile.can_view_all_products = True
+        self.observer.profile.save()
+
+        self.product = Product.objects.create(
+            name='观察员可见的项目', creator=self.owner, assignee=self.owner,
+            status='active',
+        )
+        ProductStage.objects.create(
+            product=self.product, name='阶段1', department=self.owner_dept,
+            assignee=self.owner, order=1, status='in_progress',
+        )
+
+    def test_observer_can_see_all_products(self):
+        self.assertIn(self.product, visible_products_for(self.observer))
+
+    def test_ordinary_member_still_only_sees_related_products(self):
+        outsider = User.objects.create_user(username='outsider', password='pass')
+        outsider.profile.department = self.observer_dept
+        outsider.profile.save()
+
+        self.assertNotIn(self.product, visible_products_for(outsider))
+
+    def test_observer_can_open_product_detail(self):
+        self.client.login(username='observer', password='pass')
+
+        response = self.client.get(reverse('product_detail', args=[self.product.pk]))
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_observer_cannot_edit_product(self):
+        self.client.login(username='observer', password='pass')
+
+        response = self.client.post(
+            reverse('product_update_field', args=[self.product.pk]),
+            {'field': 'expected_end_date', 'value': '2026-12-31'},
+        )
+
+        self.assertEqual(response.status_code, 403)
 
 
 class ProductCreatePermissionTest(TestCase):

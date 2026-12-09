@@ -812,6 +812,8 @@ def visible_products_for(user):
         return Product.objects.none()
     if hasattr(user, 'profile') and user.profile.is_admin:
         return Product.objects.all()
+    if hasattr(user, 'profile') and user.profile.can_view_all_products:
+        return Product.objects.all()
     department = user.profile.department if hasattr(user, 'profile') else None
     query = (
         Q(assignee=user)
@@ -829,6 +831,8 @@ def is_visible_to(product, user):
     if not user.is_authenticated:
         return False
     if hasattr(user, 'profile') and user.profile.is_admin:
+        return True
+    if hasattr(user, 'profile') and user.profile.can_view_all_products:
         return True
     if product.assignee_id == user.id:
         return True

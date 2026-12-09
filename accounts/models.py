@@ -132,6 +132,10 @@ class UserProfile(models.Model):
         max_length=10, choices=ROLE_CHOICES, default='member',
         verbose_name='角色'
     )
+    can_view_all_products = models.BooleanField(
+        default=False, verbose_name='可查看所有项目',
+        help_text='只扩大可见范围，不带来任何编辑权限（如观察员）',
+    )
 
     class Meta:
         verbose_name = '用户资料'
