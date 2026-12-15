@@ -13,10 +13,12 @@ def admin_required(view_func):
 
 
 def can_create_product(user):
-    """用户是否有创建项目的权限：管理员 或 产品部成员"""
+    """用户是否有创建项目的权限：管理员 或 产品部成员（查看角色只读，不能创建）"""
     if not user.is_authenticated:
         return False
     if user.profile.is_admin:
         return True
+    if user.profile.is_viewer:
+        return False
     dept = user.profile.department
     return dept is not None and dept.name == '产品部'

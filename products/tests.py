@@ -935,7 +935,7 @@ class ProjectKickoffNotificationTest(TestCase):
 
 
 class ViewAllProductsPermissionTest(TestCase):
-    """「可查看所有项目」只扩大可见范围，不带来编辑权限。"""
+    """「查看」角色可看全部项目，但不能做任何编辑。"""
 
     def setUp(self):
         self.owner_dept = Department.objects.create(name='产品部')
@@ -947,36 +947,34 @@ class ViewAllProductsPermissionTest(TestCase):
 
         self.observer = User.objects.create_user(username='observer', password='pass')
         self.observer.profile.department = self.observer_dept
-        self.observer.profile.can_view_all_products = True
+        self.observer.profile.role = 'viewer'
         self.observer.profile.save()
 
         self.product = Product.objects.create(
             name='观察员可见的项目', creator=self.owner, assignee=self.owner,
             status='active',
         )
-        ProductStage.objects.create(
-            product=self.product, name='阶段1', department=self.owner_dept,
+        self.stage = ProductStage.objects.create(
+            product=self.product, name='阶段1', department=self.observer_dept,
             assignee=self.owner, order=1, status='in_progress',
         )
 
-    def test_observer_can_see_all_products(self):
+    def test_viewer_can_see_all_products(self):
         self.assertIn(self.product, visible_products_for(self.observer))
 
     def test_ordinary_member_still_only_sees_related_products(self):
         outsider = User.objects.create_user(username='outsider', password='pass')
-        outsider.profile.department = self.observer_dept
-        outsider.profile.save()
 
         self.assertNotIn(self.product, visible_products_for(outsider))
 
-    def test_observer_can_open_product_detail(self):
+    def test_viewer_can_open_product_detail(self):
         self.client.login(username='observer', password='pass')
 
         response = self.client.get(reverse('product_detail', args=[self.product.pk]))
 
         self.assertEqual(response.status_code, 200)
 
-    def test_observer_cannot_edit_product(self):
+    def test_viewer_cannot_edit_product(self):
         self.client.login(username='observer', password='pass')
 
         response = self.client.post(
@@ -984,6 +982,34 @@ class ViewAllProductsPermissionTest(TestCase):
             {'field': 'expected_end_date', 'value': '2026-12-31'},
         )
 
+        self.assertEqual(response.status_code, 403)
+
+    def test_viewer_cannot_complete_stage_even_in_own_department(self):
+        """查看角色正好属于阶段部门，也不能完成阶段。"""
+        self.client.login(username='observer', password='pass')
+
+        response = self.client.post(
+            reverse('stage_complete', args=[self.stage.pk]),
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.stage.refresh_from_db()
+        self.assertEqual(self.stage.status, 'in_progress')
+
+    def test_viewer_with_product_dept_cannot_create_product(self):
+        self.observer.profile.department = self.owner_dept
+        self.observer.profile.save()
+        self.client.login(username='observer', password='pass')
+        before = Product.objects.count()
+
+        response = self.client.post(
+            reverse('product_create'),
+            {'name': '查看角色不能建的项目'},
+        )
+
+        self.assertEqual(Product.objects.count(), before)
+        self.assertFalse(Product.objects.filter(name='查看角色不能建的项目').exists())
+        # 写请求被查看只读中间件拦下
         self.assertEqual(response.status_code, 403)
 
 

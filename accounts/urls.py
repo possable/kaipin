@@ -16,6 +16,7 @@ urlpatterns = [
     path('users/', views.user_list, name='user_list'),
     path('users/<int:user_id>/reset-password/', views.reset_user_password, name='reset_user_password'),
     path('users/<int:user_id>/toggle-admin/', views.toggle_admin_role, name='toggle_admin_role'),
+    path('users/<int:user_id>/set-role/', views.set_user_role, name='set_user_role'),
     path('todos/', views.todo_list, name='todo_list'),
     path('todos/add/', views.todo_add, name='todo_add'),
     path('todos/<int:todo_id>/toggle/', views.todo_toggle, name='todo_toggle'),

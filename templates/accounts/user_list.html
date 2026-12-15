@@ -36,13 +36,17 @@
             <td>{{ u.profile.department.name|default:'--' }}</td>
             <td>
                 {% if u.id != request.user.id %}
-                <button type="button" class="role-toggle-btn {% if u.profile.is_admin %}is-admin{% endif %}"
-                        onclick="toggleAdminRole({{ u.id }}, this, '{{ u.first_name|default:u.username|escapejs }}')">
-                    <span class="role-toggle-text">{% if u.profile.is_admin %}管理员{% else %}普通成员{% endif %}</span>
-                </button>
+                <select class="role-select {% if u.profile.is_admin %}is-admin{% elif u.profile.is_viewer %}is-viewer{% endif %}"
+                        onchange="setUserRole({{ u.id }}, this, '{{ u.first_name|default:u.username|escapejs }}')">
+                    <option value="admin" {% if u.profile.role == 'admin' %}selected{% endif %}>管理员</option>
+                    <option value="member" {% if u.profile.role == 'member' %}selected{% endif %}>普通成员</option>
+                    <option value="viewer" {% if u.profile.role == 'viewer' %}selected{% endif %}>查看</option>
+                </select>
                 {% else %}
                 {% if u.profile.is_admin %}
                 <span class="status-badge completed">管理员</span>
+                {% elif u.profile.is_viewer %}
+                <span class="status-badge pending">查看</span>
                 {% else %}
                 <span class="status-badge pending">普通成员</span>
                 {% endif %}
@@ -121,31 +125,36 @@
 </div>
 
 <style>
-.role-toggle-btn {
-    padding: 4px 12px; border-radius: 14px; border: 1.5px solid #d1d5db;
+.role-select {
+    padding: 4px 6px; border-radius: 6px; border: 1.5px solid #d1d5db;
     background: #f9fafb; cursor: pointer; font-size: 12px; font-weight: 500;
     color: #6b7280; transition: all .2s;
 }
-.role-toggle-btn.is-admin {
+.role-select.is-admin {
     background: #dcfce7; border-color: #86efac; color: #166534;
 }
-.role-toggle-btn:hover { opacity: 0.8; }
+.role-select.is-viewer {
+    background: #e0f2fe; border-color: #7dd3fc; color: #075985;
+}
+.role-select:hover { opacity: 0.8; }
 </style>
 
 {% csrf_token %}
 <script>
-async function toggleAdminRole(userId, btn, userName) {
-    btn.disabled = true;
-    const resp = await postJSON(`/accounts/users/${userId}/toggle-admin/`, new FormData());
+async function setUserRole(userId, select, userName) {
+    select.disabled = true;
+    const fd = new FormData();
+    fd.append('role', select.value);
+    const resp = await postJSON(`/accounts/users/${userId}/set-role/`, fd);
     const data = await resp.json();
-    btn.disabled = false;
+    select.disabled = false;
     if (resp.ok) {
-        const isAdmin = data.is_admin;
-        btn.classList.toggle('is-admin', isAdmin);
-        btn.querySelector('.role-toggle-text').textContent = isAdmin ? '管理员' : '普通成员';
-        showToast(`${userName} ${isAdmin ? '已设为管理员' : '已取消管理员'}`, 'success');
+        select.classList.toggle('is-admin', data.role === 'admin');
+        select.classList.toggle('is-viewer', data.role === 'viewer');
+        showToast(`${userName} 已设为${data.role_display}`, 'success');
     } else {
         showToast('操作失败: ' + (data.error || '未知错误'), 'error');
+        location.reload();
     }
 }
 

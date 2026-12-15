@@ -274,6 +274,8 @@ class Product(models.Model):
 
     def can_be_managed_by(self, user):
         """是否可编辑该品的负责人/时间等字段（管理员或品负责人）"""
+        if user.profile.is_viewer:
+            return False
         return user.profile.is_admin or self.assignee == user
 
     def sync_auto_todo(self):
@@ -422,6 +424,8 @@ class ProductStage(models.Model):
 
     def can_be_managed_by(self, user):
         """是否可编辑该阶段（负责人/时间等字段）：管理员、品负责人、或阶段进行中时的阶段负责人/所属部门成员；品为草稿时，仅管理员/品负责人可编辑"""
+        if user.profile.is_viewer:
+            return False
         product = self.product
         if product.status == 'draft':
             return user.profile.is_admin or product.assignee == user
@@ -812,7 +816,7 @@ def visible_products_for(user):
         return Product.objects.none()
     if hasattr(user, 'profile') and user.profile.is_admin:
         return Product.objects.all()
-    if hasattr(user, 'profile') and user.profile.can_view_all_products:
+    if hasattr(user, 'profile') and user.profile.is_viewer:
         return Product.objects.all()
     department = user.profile.department if hasattr(user, 'profile') else None
     query = (
@@ -832,7 +836,7 @@ def is_visible_to(product, user):
         return False
     if hasattr(user, 'profile') and user.profile.is_admin:
         return True
-    if hasattr(user, 'profile') and user.profile.can_view_all_products:
+    if hasattr(user, 'profile') and user.profile.is_viewer:
         return True
     if product.assignee_id == user.id:
         return True

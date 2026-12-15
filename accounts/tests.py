@@ -585,3 +585,82 @@ class TokenCacheTest(TestCase):
         with patch.object(wechat.requests, 'get', return_value=self._fake_get('new')) as mock_get:
             self.assertEqual(wechat.get_access_token(self.a), 'new')
             mock_get.assert_called_once()
+
+
+class SetUserRoleTest(TestCase):
+    """管理员可在用户管理里把用户设为 管理员/普通成员/查看。"""
+
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username='role-admin', password='pass', first_name='管理员',
+        )
+        self.admin.profile.role = 'admin'
+        self.admin.profile.save()
+        self.target = User.objects.create_user(
+            username='role-target', password='pass', first_name='目标用户',
+        )
+
+    def test_admin_sets_viewer_role(self):
+        self.client.login(username='role-admin', password='pass')
+
+        response = self.client.post(
+            reverse('set_user_role', args=[self.target.pk]),
+            {'role': 'viewer'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['role'], 'viewer')
+        self.assertEqual(response.json()['role_display'], '查看')
+        self.target.profile.refresh_from_db()
+        self.assertEqual(self.target.profile.role, 'viewer')
+        self.assertTrue(self.target.profile.is_viewer)
+        self.assertFalse(self.target.profile.is_admin)
+
+    def test_admin_sets_member_and_admin_roles(self):
+        self.client.login(username='role-admin', password='pass')
+        self.target.profile.role = 'viewer'
+        self.target.profile.save()
+
+        self.client.post(reverse('set_user_role', args=[self.target.pk]), {'role': 'member'})
+        self.target.profile.refresh_from_db()
+        self.assertEqual(self.target.profile.role, 'member')
+
+        self.client.post(reverse('set_user_role', args=[self.target.pk]), {'role': 'admin'})
+        self.target.profile.refresh_from_db()
+        self.assertEqual(self.target.profile.role, 'admin')
+
+    def test_invalid_role_rejected(self):
+        self.client.login(username='role-admin', password='pass')
+
+        response = self.client.post(
+            reverse('set_user_role', args=[self.target.pk]),
+            {'role': 'superuser'},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.target.profile.refresh_from_db()
+        self.assertEqual(self.target.profile.role, 'member')
+
+    def test_cannot_change_own_role(self):
+        self.client.login(username='role-admin', password='pass')
+
+        response = self.client.post(
+            reverse('set_user_role', args=[self.admin.pk]),
+            {'role': 'viewer'},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.admin.profile.refresh_from_db()
+        self.assertEqual(self.admin.profile.role, 'admin')
+
+    def test_non_admin_cannot_set_role(self):
+        self.client.login(username='role-target', password='pass')
+
+        response = self.client.post(
+            reverse('set_user_role', args=[self.admin.pk]),
+            {'role': 'viewer'},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.admin.profile.refresh_from_db()
+        self.assertEqual(self.admin.profile.role, 'admin')

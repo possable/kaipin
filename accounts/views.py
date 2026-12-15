@@ -15,7 +15,7 @@ from django.utils.crypto import get_random_string
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 from reminders.wechat import build_oauth_url, get_userid_by_code, get_user_detail
-from accounts.models import Department, TodoItem, Announcement
+from accounts.models import Department, TodoItem, Announcement, UserProfile
 from accounts.decorators import admin_required
 from accounts.utils import get_or_create_user_from_wechat
 from activity_log.utils import log_action
@@ -61,6 +61,34 @@ def reset_user_password(request, user_id):
     log_action(request.user, '重置密码', 'user', target.id,
                target.first_name or target.username, '')
     return JsonResponse({'success': True, 'new_password': new_password})
+
+
+@admin_required
+@require_POST
+def set_user_role(request, user_id):
+    """管理员设置某个用户的角色：管理员 / 普通成员 / 查看（只读）。"""
+    target = get_object_or_404(User, pk=user_id)
+    if target.id == request.user.id:
+        return JsonResponse({'error': '不能修改自己的角色'}, status=400)
+    role = request.POST.get('role', '').strip()
+    role_labels = dict(UserProfile.ROLE_CHOICES)
+    if role not in role_labels:
+        return JsonResponse({'error': '无效的角色'}, status=400)
+    profile = target.profile
+    old_role = profile.role
+    if old_role != role:
+        profile.role = role
+        profile.save(update_fields=['role'])
+        log_action(
+            request.user, '修改角色', 'user', target.id,
+            target.first_name or target.username,
+            f'角色: {role_labels.get(old_role, old_role)} → {role_labels[role]}',
+        )
+    return JsonResponse({
+        'success': True,
+        'role': role,
+        'role_display': role_labels[role],
+    })
 
 
 @admin_required

@@ -657,9 +657,12 @@ def product_setup_stages(request, pk):
     """
     product = get_object_or_404(Product, pk=pk)
     can_setup = (
-        request.user.profile.is_admin
-        or product.assignee == request.user
-        or product.creator == request.user
+        not request.user.profile.is_viewer
+        and (
+            request.user.profile.is_admin
+            or product.assignee == request.user
+            or product.creator == request.user
+        )
     )
     if not can_setup:
         raise PermissionDenied
@@ -712,6 +715,7 @@ def _annotate_stage_permissions(product, stages, user):
     """给阶段/任务标注当前用户的编辑权限，并刷新任务状态。返回 (is_admin, can_manage)"""
     user_dept = user.profile.department
     is_admin = user.profile.is_admin
+    is_viewer = user.profile.is_viewer
     is_product_owner = (product.assignee == user)
     is_draft = (product.status == 'draft')
 
@@ -751,8 +755,11 @@ def _annotate_stage_permissions(product, stages, user):
         return False
 
     for stage in stages:
+        # 查看角色只读：任何阶段/任务都不给编辑入口
+        if is_viewer:
+            stage.can_edit = False
         # 草稿状态：品负责人和管理员可以编辑所有阶段
-        if is_draft and (is_admin or is_product_owner):
+        elif is_draft and (is_admin or is_product_owner):
             stage.can_edit = True
         else:
             stage.can_edit = (
@@ -766,11 +773,11 @@ def _annotate_stage_permissions(product, stages, user):
             )
         # 每个子任务：任务负责人可操作完成/附件；管理员/品负责/阶段负责可编辑时间
         for task in stage.tasks.all():
-            task.can_edit = (
+            task.can_edit = (not is_viewer) and (
                 task.assignee == user
                 or stage.can_edit
             )
-            task.can_manage_time = (
+            task.can_manage_time = (not is_viewer) and (
                 is_admin or is_product_owner
                 or stage.assignee == user
             )
@@ -799,7 +806,7 @@ def _annotate_stage_permissions(product, stages, user):
             task.update_status()
             task.color = compute_task_color(task)
 
-    return is_admin, (is_admin or is_product_owner)
+    return is_admin, ((not is_viewer) and (is_admin or is_product_owner))
 
 
 @login_required
@@ -824,9 +831,12 @@ def product_detail(request, pk):
     # ?setup=1：新建项目后的「设置项目流程」窗口。创建人也要能设置，
     # 否则产品部同事建完项目、负责人填的是别人时，自己进不去这个窗口。
     can_setup = (
-        request.user.profile.is_admin
-        or product.assignee == request.user
-        or product.creator == request.user
+        not request.user.profile.is_viewer
+        and (
+            request.user.profile.is_admin
+            or product.assignee == request.user
+            or product.creator == request.user
+        )
     )
     setup_mode = request.GET.get('setup') == '1' and can_setup
 
@@ -1093,6 +1103,8 @@ def stage_detail_modal(request, stage_id):
 
 def _check_task_permission(user, task):
     """检查用户是否对某个 Task 有编辑权限"""
+    if user.profile.is_viewer:
+        return False
     stage = task.product_stage
     product = stage.product
     # 任务负责人始终可编辑自己的任务
